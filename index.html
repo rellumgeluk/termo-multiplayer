@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Termo Multiplayer</title>
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#ffe680;--fg:#3a2e00;--box:#fffbea;--line:#a88a10;--g:#1f8a70;--y:#d98e00;--n:#756a48;--a:#ffc400}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px Mitr,system-ui,sans-serif;text-align:center}
+main{max-width:520px;margin:auto;padding:12px}
+h1{margin:8px;letter-spacing:-1px}
+input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--box);color:var(--fg)}
+button{cursor:pointer}
+.main{background:var(--a);color:var(--fg);border:0;font-weight:600}
+[hidden]{display:none!important}
+.row{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:4px}
+.c{aspect-ratio:1;display:grid;place-items:center;border:2px solid var(--line);border-radius:6px;font-weight:600;text-transform:uppercase;font-size:1.5em}
+.g,.y,.n{color:#fff;border-color:transparent}
+.g{background:var(--g)}.y{background:var(--y)}.n{background:var(--n)}
+#board{max-width:280px;margin:12px auto}
+#others{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.p{width:110px;font-size:.85em}
+.p .row{gap:2px;margin:2px 0}.p .c{font-size:.8em;border-width:1px;border-radius:3px}
+#kb div{display:flex;gap:4px;justify-content:center;margin-top:5px}
+#kb button{flex:1;padding:14px 0;min-width:0;text-transform:uppercase}
+#kb button.wide{flex:1.8}
+#kb .g{background:var(--g)}#kb .y{background:var(--y)}#kb .n{background:var(--n);opacity:.5}
+</style>
+</head>
+<body>
+<main>
+<h1>Termo Multiplayer</h1>
+<section id="lobby">
+  <p><input id="name" placeholder="Seu nome" maxlength="12"></p>
+  <p><input id="code" placeholder="Código da sala (vazio cria uma)" maxlength="6" size="30"></p>
+  <p><button class="main" id="enter">Entrar</button></p>
+</section>
+<section id="game" hidden>
+  <p>Sala <b id="room"></b> <button id="copy">Copiar convite</button></p>
+  <p id="hostbar" hidden>
+    <select id="vis">
+      <option value="cores">Só cores</option>
+      <option value="cego">Às cegas</option>
+      <option value="tudo">Tudo visível</option>
+    </select>
+    <button class="main" id="start">Nova rodada</button>
+  </p>
+  <p id="msg" aria-live="polite">Conectando…</p>
+  <div id="board"></div>
+  <div id="kb"></div>
+  <h3>Jogadores</h3>
+  <div id="others"></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
+<script>
+
+//supbase
+
+const SUPABASE_URL = "https://iigumvmwmlzpjoktjbvk.supabase.co";
+const SUPABASE_KEY = "sb_publishable_iOpGIvJGqKqKRnt26AiJ1Q_nV2L6xK_";
+
+const WORDS = `abrir acaso achar adeus agora ainda aluno amigo andar anexo antes apito areia arroz assim atlas autor aviso
+baixo balde banco banho barco barro beijo bicho bloco bolsa bomba braco brasa breve brisa bruxa burro
+cabra caixa calma calor campo canal canto carne carro carta casal causa cerca certo chave cheio chuva cinco cinza claro clima cobra coisa conta copos corpo corte costa couro cravo creme crime cruel curso curto
+dados dança dente dizer doido dores drama ducha
+elite enfim entre erros etapa exame
+falar falta farol fator fazer feira feliz ferro festa fibra filho final firme folha fonte forca forma forno forte fraco frase frete fruta fugir fundo
+galho ganho garfo gasto gelar gente gesto girar globo golpe gosto grade grama grande grave grito grupo
+haver heroi hiena horta hotel humor
+ideal igual ilha impar indio
+janta jarra jeito jogar jovem juiza junto
+lapis largo lasca lebre leite lenda lento letra levar limao limpo linha livro local longe louco lugar
+magia maior manga manha manta marca massa mato medir medo meias menor mente mesmo metal metro milho minha moeda molho monte moral morro morte mosca motor mudar muito mundo museu
+nadar navio negar neve ninho nivel noite norte nossa nuvem
+obter olhar ontem ordem ossos ouvir
+pagar palco palha papel parar parte passo pasta pausa pedra peito peixe pensa perto pesca piano pilha pinho pista placa plano pneus pobre poder poema pomar ponte ponto porco porta posse pouco praia prata prato prazo preco preso preto primo prova pular pulso
+quase quero
+radio raiva ramos raspa razao reino resto rever risco ritmo rocha rosto roupa rumor rural
+sabao saber sabor salsa salto samba santo sapo saude selva senha serra sete sinal sobre sogra solto sonho sorte subir suave sujar
+tarde tecla teias tempo tenda terra texto tigre time tinta tirar tocar tomar torre touro trago trama trapo treno tribo trigo troca tropa truco turma
+uniao unico urubu usina
+vagar valor vapor varal vasto velho vento verao verbo verde vidro vigor vinho viola virar viver volta vosso
+zebra zerar`.split(/\s+/).filter(w => /^[a-zç]{5}$/.test(w)).map(w => w.replace("ç","c"));
+
+const $ = id => document.getElementById(id);
+const me = {id: Math.random().toString(36).slice(2), name: "", t: Date.now(), score: 0, r: 0, rows: [], done: false, won: false, game: null};
+let ch, players = [], typed = "", ready = false;
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls || ""; e.textContent = text || ""; return e; };
+
+function evaluate(guess, word){
+  const res = Array(5).fill("n"), left = {};
+  for(let i=0;i<5;i++) guess[i]===word[i] ? res[i]="g" : left[word[i]]=(left[word[i]]||0)+1;
+  for(let i=0;i<5;i++) if(res[i]!=="g" && left[guess[i]]){ res[i]="y"; left[guess[i]]--; }
+  return res.join("");
+}
+function row(word, colors){
+  const r = el("div","row");
+  for(let i=0;i<5;i++) r.append(el("div","c "+(colors?colors[i]:""), word?word[i]:""));
+  return r;
+}
+function render(){
+  const g = me.game, b = $("board");
+  b.replaceChildren();
+  for(let i=0;i<6;i++){
+    const x = me.rows[i];
+    b.append(row(x ? x.w : (i===me.rows.length && !me.done ? typed : ""), x && x.c));
+  }
+  document.querySelectorAll("#kb button[data-k]").forEach(k=>{
+    let best = "";
+    me.rows.forEach(x=>[...x.w].forEach((l,i)=>{
+      if(l===k.dataset.k && "nyg".indexOf(x.c[i]) > "nyg".indexOf(best || " ")) best = x.c[i];
+    }));
+    k.className = best;
+  });
+  const o = $("others"); o.replaceChildren();
+  [...players].sort((a,b)=>b.score-a.score).forEach(p=>{
+    const d = el("div","p");
+    d.append(el("b","",p.name+(p.id===me.id?" (você)":"")), el("div","",p.score+" pts"));
+    if(g && p.r===g.r){
+      if(p.id!==me.id){
+        if(g.vis==="cego") d.append(el("div","","tentativas: "+p.rows.length+"/6"));
+        else p.rows.forEach(x=>d.append(row(g.vis==="tudo"?x.w:"", x.c)));
+      }
+      if(p.done) d.append(el("div","",p.won?"Acertou":"Não acertou"));
+    }
+    o.append(d);
+  });
+  const host = [...players].sort((a,b)=>a.t-b.t || a.id.localeCompare(b.id))[0];
+  $("hostbar").hidden = !(host && host.id===me.id);
+  if(ready) $("msg").textContent = !g ? "aguardando o host" :
+    me.done ? (me.won?"acertou! ":"a palavra era "+g.w.toUpperCase()+". ")+"aguarde a próxima rodada." :
+    "Rodada "+g.r+": uma palavra de 5 letras.";
+}
+const publish = () => ch.track(me);
+function join(game){
+  Object.assign(me,{game, r:game.r, rows:[], done:false, won:false});
+  typed = ""; publish(); render();
+}
+function press(k){
+  const g = me.game;
+  if(!ready || !g || me.done) return;
+  if(k==="enter"){
+    if(typed.length<5) return;
+    const c = evaluate(typed, g.w);
+    me.rows.push({w:typed, c}); typed = "";
+    me.won = c==="ggggg";
+    me.done = me.won || me.rows.length===6;
+    if(me.won){
+      const first = !players.some(p=>p.id!==me.id && p.r===g.r && p.won);
+      me.score += (7-me.rows.length)*10 + (first?10:0);
+    }
+    publish();
+  } else if(k==="back") typed = typed.slice(0,-1);
+  else if(typed.length<5) typed += k;
+  render();
+}
+["qwertyuiop","asdfghjkl","zxcvbnm"].forEach((line,n)=>{
+  const d = el("div");
+  const add = (k,label,cls) => {
+    const b = el("button",cls,label);
+    if(k.length===1) b.dataset.k = k;
+    b.onclick = () => { press(k); b.blur(); };
+    d.append(b);
+  };
+  if(n===2) add("enter","enter","wide");
+  [...line].forEach(k=>add(k,k));
+  if(n===2) add("back","⌫","wide");
+  $("kb").append(d);
+});
+addEventListener("keydown", e=>{
+  if($("game").hidden || e.ctrlKey || e.metaKey || e.target.tagName==="SELECT") return;
+  if(e.key==="Enter"){ e.preventDefault(); press("enter"); }
+  else if(e.key==="Backspace") press("back");
+  else{
+    const k = e.key.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    if(/^[a-z]$/.test(k)) press(k);
+  }
+});
+$("code").value = location.hash.slice(1);
+$("enter").onclick = () => {
+  if(SUPABASE_URL.startsWith("COLE")) return alert("Falta colar a URL e a chave do Supabase no index.html.");
+  me.name = $("name").value.trim() || "Anônimo";
+  const code = ($("code").value.trim() || Math.random().toString(36).slice(2,7)).toUpperCase();
+  location.hash = code; $("room").textContent = code;
+  $("lobby").hidden = true; $("game").hidden = false;
+  ch = supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+    .channel("letrada-"+code, {config:{presence:{key:me.id}}});
+  ch.on("presence",{event:"sync"},()=>{
+    players = Object.values(ch.presenceState()).map(a=>a[a.length-1]);
+    const newest = players.map(p=>p.game).filter(Boolean).sort((a,b)=>b.r-a.r)[0];
+    if(newest && (!me.game || newest.r>me.game.r)) join(newest);
+    else render();
+  }).subscribe(status=>{
+    ready = status==="SUBSCRIBED";
+    if(ready){ publish(); render(); }
+    else $("msg").textContent = "Sem conexão. Verifique os dados do Supabase e recarregue.";
+  });
+};
+$("start").onclick = e => {
+  e.target.blur();
+  join({w: WORDS[Math.floor(Math.random()*WORDS.length)], r:(me.game?me.game.r:0)+1, vis:$("vis").value});
+};
+$("copy").onclick = () => navigator.clipboard.writeText(location.href);
+</script>
+</body>
+</html>
